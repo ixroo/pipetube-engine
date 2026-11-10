@@ -45,6 +45,28 @@ pub struct YtdlManager {
     info_cache: Arc<RwLock<HashMap<String, CachedVideoInfo>>>,
 }
 
+pub fn find_cookies_file() -> Option<std::path::PathBuf> {
+    if let Ok(path_str) = std::env::var("COOKIES_FILE") {
+        let p = std::path::PathBuf::from(path_str);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    let candidates = [
+        "/opt/ytdl-raw/cookies.txt",
+        "/data/workspace/pipetube/cookies.txt",
+        "/data/home/pipetube/cookies.txt",
+        "cookies.txt",
+    ];
+    for c in candidates {
+        let p = std::path::PathBuf::from(c);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 impl YtdlManager {
     pub fn new(max_concurrency: usize) -> Self {
         let url_regex = Regex::new(
@@ -123,13 +145,23 @@ impl YtdlManager {
             .arg("--no-warnings")
             .arg("--no-playlist")
             .arg("--skip-download")
-            .arg("--force-ipv4")
+            .arg("--extractor-args")
+            .arg("youtube:player_client=tv,android_vr,web_embedded,mweb;youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416")
+            .arg("--js-runtimes")
+            .arg("deno,node")
             .arg(&canonical_url);
 
-        if std::path::Path::new("/opt/ytdl-raw/cookies.txt").exists() {
-            child.arg("--cookies").arg("/opt/ytdl-raw/cookies.txt");
+        if let Ok(ip_family) = std::env::var("IP_FAMILY") {
+            if ip_family.to_lowercase() == "ipv4" {
+                child.arg("--force-ipv4");
+            } else if ip_family.to_lowercase() == "ipv6" {
+                child.arg("--force-ipv6");
+            }
         }
-        child.arg("--js-runtimes").arg("node");
+
+        if let Some(ref cookie_path) = find_cookies_file() {
+            child.arg("--cookies").arg(cookie_path);
+        }
 
         child.kill_on_drop(true);
 
@@ -240,13 +272,23 @@ impl YtdlManager {
             .arg("-f")
             .arg(effective_format)
             .arg("--no-playlist")
-            .arg("--force-ipv4")
+            .arg("--extractor-args")
+            .arg("youtube:player_client=tv,android_vr,web_embedded,mweb;youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416")
+            .arg("--js-runtimes")
+            .arg("deno,node")
             .arg(&canonical_url);
 
-        if std::path::Path::new("/opt/ytdl-raw/cookies.txt").exists() {
-            child.arg("--cookies").arg("/opt/ytdl-raw/cookies.txt");
+        if let Ok(ip_family) = std::env::var("IP_FAMILY") {
+            if ip_family.to_lowercase() == "ipv4" {
+                child.arg("--force-ipv4");
+            } else if ip_family.to_lowercase() == "ipv6" {
+                child.arg("--force-ipv6");
+            }
         }
-        child.arg("--js-runtimes").arg("node");
+
+        if let Some(ref cookie_path) = find_cookies_file() {
+            child.arg("--cookies").arg(cookie_path);
+        }
 
         child.kill_on_drop(true);
 

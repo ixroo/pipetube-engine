@@ -2,7 +2,7 @@ use crate::models::{
     ApiResponse, InfoRequest, ProxyQuery, ResolveRequest, ResolveResponse, VideoInfo,
 };
 use crate::rate_limiter::RateLimiter;
-use crate::ytdl::{YtdlError, YtdlManager};
+use crate::ytdl::{find_cookies_file, YtdlError, YtdlManager};
 use axum::{
     body::Body,
     extract::{Query, State},
@@ -188,7 +188,6 @@ pub async fn stream_proxy(
                     "4",
                     "-f",
                     &format!("{}/ba[ext=m4a]/ba", fid),
-                    "--force-ipv4",
                     "-o",
                     temp_pattern.to_str().unwrap(),
                     &canonical_url,
@@ -203,17 +202,27 @@ pub async fn stream_proxy(
                     &format!("{}+ba/{}+140/best", fid, fid),
                     "--merge-output-format",
                     "mp4",
-                    "--force-ipv4",
                     "-o",
                     temp_pattern.to_str().unwrap(),
                     &canonical_url,
                 ]);
             }
 
-            if std::path::Path::new("/opt/ytdl-raw/cookies.txt").exists() {
-                cmd.arg("--cookies").arg("/opt/ytdl-raw/cookies.txt");
+            cmd.arg("--extractor-args")
+                .arg("youtube:player_client=default,tv_samsung;youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416");
+            cmd.arg("--js-runtimes").arg("deno,node");
+
+            if let Ok(ip_family) = std::env::var("IP_FAMILY") {
+                if ip_family.to_lowercase() == "ipv4" {
+                    cmd.arg("--force-ipv4");
+                } else if ip_family.to_lowercase() == "ipv6" {
+                    cmd.arg("--force-ipv6");
+                }
             }
-            cmd.arg("--js-runtimes").arg("node");
+
+            if let Some(ref cookie_path) = find_cookies_file() {
+                cmd.arg("--cookies").arg(cookie_path);
+            }
             cmd.kill_on_drop(true);
 
             let download_result = tokio::time::timeout(Duration::from_secs(90), cmd.output()).await;
