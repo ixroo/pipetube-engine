@@ -1445,13 +1445,15 @@
             return;
           }
 
-          downloadHudBar.style.width = '50%';
-          downloadHudBadge.textContent = 'PIPELINE: MULTITHREAD CHUNK STREAM';
-          downloadHudMsg.textContent = isAudio ? 'Piping raw audio to browser download manager...' : 'Server chunk-copy active. Initiating browser download...';
+          downloadHudBar.style.width = '80%';
+          downloadHudBadge.textContent = 'DIRECT LINK READY';
+          downloadHudMsg.textContent = 'Melempar link download langsung ke browser...';
 
+          const targetUrl = data.data.direct_url || `${data.data.proxy_url}&token=${downloadToken}`;
           const downloadLink = document.createElement('a');
-          downloadLink.href = `${data.data.proxy_url}&token=${downloadToken}`;
+          downloadLink.href = targetUrl;
           downloadLink.setAttribute('download', data.data.filename);
+          downloadLink.setAttribute('target', '_blank');
           document.body.appendChild(downloadLink);
           downloadLink.click();
           document.body.removeChild(downloadLink);
@@ -1462,10 +1464,9 @@
             }
           }, 100);
 
-          downloadTimeoutTimer = setTimeout(() => {
-            resetUi(false);
-            alert('Proses download memakan waktu lebih dari 90 detik. Untuk video berdurasi panjang, coba pilih resolusi 720p atau Audio m4a untuk proses yang jauh lebih cepat.');
-          }, 90000);
+          setTimeout(() => {
+            resetUi(true, data.data.filename);
+          }, 2000);
 
         } catch (err) {
           resetUi(false);

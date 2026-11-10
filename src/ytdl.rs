@@ -146,17 +146,19 @@ impl YtdlManager {
             .arg("--no-playlist")
             .arg("--skip-download")
             .arg("--extractor-args")
-            .arg("youtube:player_client=tv,android_vr,web_embedded,mweb;youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416")
+            .arg("youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416")
             .arg("--js-runtimes")
-            .arg("deno,node")
+            .arg("deno")
             .arg(&canonical_url);
 
-        if let Ok(ip_family) = std::env::var("IP_FAMILY") {
-            if ip_family.to_lowercase() == "ipv4" {
-                child.arg("--force-ipv4");
-            } else if ip_family.to_lowercase() == "ipv6" {
-                child.arg("--force-ipv6");
-            }
+        let use_ipv4 = match std::env::var("IP_FAMILY") {
+            Ok(val) => val.to_lowercase() != "ipv6",
+            Err(_) => true,
+        };
+        if use_ipv4 {
+            child.arg("--force-ipv4");
+        } else {
+            child.arg("--force-ipv6");
         }
 
         if let Some(ref cookie_path) = find_cookies_file() {
@@ -237,7 +239,6 @@ impl YtdlManager {
     }
 
     /// Resolve exact direct CDN stream URL for a given format
-    #[allow(dead_code)]
     pub async fn resolve_stream(&self, raw_url: &str, raw_format_id: &str) -> Result<String, YtdlError> {
         let canonical_url = self.validate_url(raw_url)?;
         let format_id = self.validate_format_id(raw_format_id)?;
@@ -273,17 +274,19 @@ impl YtdlManager {
             .arg(effective_format)
             .arg("--no-playlist")
             .arg("--extractor-args")
-            .arg("youtube:player_client=tv,android_vr,web_embedded,mweb;youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416")
+            .arg("youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416")
             .arg("--js-runtimes")
-            .arg("deno,node")
+            .arg("deno")
             .arg(&canonical_url);
 
-        if let Ok(ip_family) = std::env::var("IP_FAMILY") {
-            if ip_family.to_lowercase() == "ipv4" {
-                child.arg("--force-ipv4");
-            } else if ip_family.to_lowercase() == "ipv6" {
-                child.arg("--force-ipv6");
-            }
+        let use_ipv4 = match std::env::var("IP_FAMILY") {
+            Ok(val) => val.to_lowercase() != "ipv6",
+            Err(_) => true,
+        };
+        if use_ipv4 {
+            child.arg("--force-ipv4");
+        } else {
+            child.arg("--force-ipv6");
         }
 
         if let Some(ref cookie_path) = find_cookies_file() {

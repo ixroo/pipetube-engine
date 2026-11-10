@@ -2,20 +2,17 @@ use crate::models::{
     ApiResponse, InfoRequest, ProxyQuery, ResolveRequest, ResolveResponse, VideoInfo,
 };
 use crate::rate_limiter::RateLimiter;
-use crate::ytdl::{find_cookies_file, YtdlError, YtdlManager};
+use crate::ytdl::{YtdlError, YtdlManager};
 use axum::{
     body::Body,
     extract::{Query, State},
     http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     Json,
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::Client;
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::process::Command;
-use tokio_util::io::ReaderStream;
 use tracing::{error, info, warn};
 use url::Url;
 
@@ -90,20 +87,34 @@ pub async fn resolve_format(
     let final_title = if safe_title.is_empty() { "video" } else { safe_title };
     let filename = format!("{}.{}", final_title, ext);
 
-    let encoded_url = utf8_percent_encode(&payload.url, NON_ALPHANUMERIC).to_string();
-    let encoded_name = utf8_percent_encode(&filename, NON_ALPHANUMERIC).to_string();
-    let audio_param = if is_audio { "&audio=1" } else { "" };
-    let proxy_url = format!("/api/proxy?url={}&format_id={}{}&filename={}", encoded_url, payload.format_id, audio_param, encoded_name);
+    match state.ytdl.resolve_stream(&payload.url, &payload.format_id).await {
+        Ok(raw_direct_url) => {
+            // Append &title parameter so Google Video CDN automatically sets Content-Disposition: attachment; filename="..."
+            let direct_url = if raw_direct_url.contains('?') {
+                format!("{}&title={}", raw_direct_url, utf8_percent_encode(final_title, NON_ALPHANUMERIC))
+            } else {
+                format!("{}?title={}", raw_direct_url, utf8_percent_encode(final_title, NON_ALPHANUMERIC))
+            };
 
-    Ok(Json(ApiResponse::ok(ResolveResponse {
-        direct_url: proxy_url.clone(),
-        proxy_url,
-        format_id: payload.format_id,
-        filename,
-    })))
+            let encoded_direct_url = utf8_percent_encode(&direct_url, NON_ALPHANUMERIC).to_string();
+            let encoded_name = utf8_percent_encode(&filename, NON_ALPHANUMERIC).to_string();
+            let proxy_url = format!("/api/proxy?url={}&filename={}", encoded_direct_url, encoded_name);
+
+            Ok(Json(ApiResponse::ok(ResolveResponse {
+                direct_url,
+                proxy_url,
+                format_id: payload.format_id,
+                filename,
+            })))
+        }
+        Err(err) => {
+            let (status, code, message) = map_ytdl_error(err);
+            Err((status, Json(ApiResponse::err(code, message))))
+        }
+    }
 }
 
-/// Handler for GET /api/proxy (Zero-disk, pure async byte pipe)
+/// Handler for GET /api/proxy (Zero-disk, pure async byte pipe or 302 redirect)
 pub async fn stream_proxy(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -114,9 +125,8 @@ pub async fn stream_proxy(
         return (status, Json(ApiResponse::<()>::err("RATE_LIMITED", msg))).into_response();
     }
 
-    // High-performance media caching and chunked downloader pipeline
-    if let Some(ref raw_fid) = query.format_id {
-        // Strict URL and format_id validation: prevent parameter injection & invalid targets
+    // If query has format_id, resolve directly and 302 redirect immediately (zero disk, throws link to user)
+    let cdn_url = if let Some(ref raw_fid) = query.format_id {
         let canonical_url = match state.ytdl.validate_url(&query.url) {
             Ok(u) => u,
             Err(_) => {
@@ -139,188 +149,27 @@ pub async fn stream_proxy(
             }
         };
 
-        let is_audio = query.audio.as_deref() == Some("1");
-        let ext = if is_audio { "m4a" } else { "mp4" };
-        let default_name = if is_audio { "audio.m4a" } else { "video.mp4" };
-        let safe_filename = query
-            .filename
-            .clone()
-            .unwrap_or_else(|| default_name.to_string());
-        let disposition = format!("attachment; filename=\"{}\"", safe_filename);
-
-        // Extract video ID from canonical URL (e.g. https://www.youtube.com/watch?v=XYZ -> XYZ)
-        let video_id = canonical_url
-            .split("v=")
-            .nth(1)
-            .and_then(|s| s.split('&').next())
-            .unwrap_or("media");
-
-        let cache_dir = std::path::Path::new("/var/cache/pipetube");
-        let _ = tokio::fs::create_dir_all(cache_dir).await;
-
-        let cache_file = cache_dir.join(format!("{}_{}.{}", video_id, fid, ext));
-        let temp_suffix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        let temp_pattern = cache_dir.join(format!("{}_{}_{}.tmp.%(ext)s", video_id, fid, temp_suffix));
-        let temp_prefix = format!("{}_{}_{}.tmp.", video_id, fid, temp_suffix);
-
-        // 1. Check Cache Hit: If already processed and non-empty, serve immediately (0ms latency)
-        let mut is_cached = false;
-        if let Ok(meta) = tokio::fs::metadata(&cache_file).await {
-            if meta.len() > 1024 {
-                info!("Cache HIT: Serving pre-processed stream from {:?}", cache_file);
-                is_cached = true;
-            }
-        }
-
-        // 2. Cache Miss: Execute fast chunked yt-dlp download & multiplexing
-        if !is_cached {
-            info!("Cache MISS: Downloading media via high-speed chunked engine: {} [Format: {}]", canonical_url, fid);
-
-            let mut cmd = Command::new("yt-dlp");
-            if is_audio {
-                cmd.args([
-                    "--no-warnings",
-                    "--no-playlist",
-                    "-N",
-                    "4",
-                    "-f",
-                    &format!("{}/ba[ext=m4a]/ba", fid),
-                    "-o",
-                    temp_pattern.to_str().unwrap(),
-                    &canonical_url,
-                ]);
-            } else {
-                cmd.args([
-                    "--no-warnings",
-                    "--no-playlist",
-                    "-N",
-                    "6",
-                    "-f",
-                    &format!("{}+ba/{}+140/best", fid, fid),
-                    "--merge-output-format",
-                    "mp4",
-                    "-o",
-                    temp_pattern.to_str().unwrap(),
-                    &canonical_url,
-                ]);
-            }
-
-            cmd.arg("--extractor-args")
-                .arg("youtube:player_client=default,tv_samsung;youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416");
-            cmd.arg("--js-runtimes").arg("deno,node");
-
-            if let Ok(ip_family) = std::env::var("IP_FAMILY") {
-                if ip_family.to_lowercase() == "ipv4" {
-                    cmd.arg("--force-ipv4");
-                } else if ip_family.to_lowercase() == "ipv6" {
-                    cmd.arg("--force-ipv6");
-                }
-            }
-
-            if let Some(ref cookie_path) = find_cookies_file() {
-                cmd.arg("--cookies").arg(cookie_path);
-            }
-            cmd.kill_on_drop(true);
-
-            let download_result = tokio::time::timeout(Duration::from_secs(90), cmd.output()).await;
-
-            match download_result {
-                Ok(Ok(out)) => {
-                    if !out.status.success() {
-                        let stderr = String::from_utf8_lossy(&out.stderr);
-                        error!("yt-dlp chunked download failed: {}", stderr);
-                        return (
-                            StatusCode::UNPROCESSABLE_ENTITY,
-                            Json(ApiResponse::<()>::err("DOWNLOAD_FAILED", format!("Download failed: {}", stderr.lines().next().unwrap_or("extraction error")))),
-                        ).into_response();
-                    }
-
-                    // Locate the downloaded output file matching temp_prefix
-                    let mut found_file: Option<std::path::PathBuf> = None;
-                    if let Ok(mut entries) = tokio::fs::read_dir(cache_dir).await {
-                        while let Ok(Some(entry)) = entries.next_entry().await {
-                            if let Some(name) = entry.file_name().to_str() {
-                                if name.starts_with(&temp_prefix) {
-                                    found_file = Some(entry.path());
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    if let Some(src) = found_file {
-                        if let Err(e) = tokio::fs::rename(&src, &cache_file).await {
-                            warn!("Failed to rename temp file {:?} to {:?}: {}", src, cache_file, e);
-                        }
-                    }
-                }
-                Ok(Err(e)) => {
-                    error!("Failed to spawn yt-dlp child process: {}", e);
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(ApiResponse::<()>::err("EXEC_FAILED", "Failed to launch media processor.")),
-                    ).into_response();
-                }
-                Err(_) => {
-                    error!("yt-dlp execution timed out after 90 seconds for URL: {}", canonical_url);
-                    return (
-                        StatusCode::GATEWAY_TIMEOUT,
-                        Json(ApiResponse::<()>::err("TIMEOUT", "YouTube media download timed out.")),
-                    ).into_response();
-                }
-            }
-        }
-
-        // 3. Open cached file and stream to client with exact Content-Length
-        match tokio::fs::File::open(&cache_file).await {
-            Ok(file) => {
-                let file_len = match file.metadata().await {
-                    Ok(m) => m.len(),
-                    Err(_) => 0,
+        match state.ytdl.resolve_stream(&canonical_url, &fid).await {
+            Ok(raw_u) => {
+                let safe_title = query.filename.as_deref().unwrap_or("video");
+                let direct_u = if raw_u.contains('?') {
+                    format!("{}&title={}", raw_u, utf8_percent_encode(safe_title, NON_ALPHANUMERIC))
+                } else {
+                    format!("{}?title={}", raw_u, utf8_percent_encode(safe_title, NON_ALPHANUMERIC))
                 };
-
-                let stream = ReaderStream::new(file);
-                let content_type = if is_audio { "audio/mp4" } else { "video/mp4" };
-
-                let mut builder = Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, content_type)
-                    .header(header::CONTENT_DISPOSITION, disposition)
-                    .header(header::ACCEPT_RANGES, "bytes")
-                    .header(header::CACHE_CONTROL, "public, max-age=3600");
-
-                if file_len > 0 {
-                    builder = builder.header(header::CONTENT_LENGTH, file_len.to_string());
-                }
-
-                if let Some(ref token) = query.token {
-                    builder = builder.header(
-                        header::SET_COOKIE,
-                        format!("dl_token_{}=1; Path=/; SameSite=Lax", token),
-                    );
-                }
-
-                return builder
-                    .body(Body::from_stream(stream))
-                    .unwrap_or_else(|_| {
-                        (StatusCode::INTERNAL_SERVER_ERROR, "Failed to build stream response").into_response()
-                    });
+                return Redirect::temporary(&direct_u).into_response();
             }
             Err(e) => {
-                error!("Failed to read processed media file {:?}: {}", cache_file, e);
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ApiResponse::<()>::err("STREAM_READ_ERROR", "Could not read processed media file.")),
-                ).into_response();
+                let (status, code, message) = map_ytdl_error(e);
+                return (status, Json(ApiResponse::<()>::err(code, message))).into_response();
             }
         }
-    }
+    } else {
+        query.url.clone()
+    };
 
     // SSRF Defense: Verify destination host is an authentic Google Video or YouTube CDN
-    let target_url = match Url::parse(&query.url) {
+    let target_url = match Url::parse(&cdn_url) {
         Ok(u) => u,
         Err(_) => {
             return (
@@ -351,12 +200,17 @@ pub async fn stream_proxy(
             .into_response();
     }
 
+    // Direct redirect mode if requested (throws link directly to user)
+    if query.redirect.as_deref() == Some("1") || query.direct.as_deref() == Some("1") {
+        return Redirect::temporary(&cdn_url).into_response();
+    }
+
     info!("Streaming async proxy connection for CDN target: {}", host);
 
-    // Invoke upstream request with streaming client
+    // Invoke upstream request with streaming client (Zero-disk streaming pipe)
     let mut req_builder = state
         .http_client
-        .get(query.url.as_str())
+        .get(cdn_url.as_str())
         .header(
             header::USER_AGENT,
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
@@ -430,6 +284,13 @@ pub async fn stream_proxy(
     }
     if let Some(cr) = content_range {
         response_builder = response_builder.header(header::CONTENT_RANGE, cr);
+    }
+
+    if let Some(ref token) = query.token {
+        response_builder = response_builder.header(
+            header::SET_COOKIE,
+            format!("dl_token_{}=1; Path=/; SameSite=Lax", token),
+        );
     }
 
     // Pure async streaming pipe: zero memory buffer, zero disk storage

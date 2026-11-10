@@ -19,6 +19,8 @@ pub struct ProxyQuery {
     pub format_id: Option<String>,
     pub audio: Option<String>,
     pub token: Option<String>,
+    pub redirect: Option<String>,
+    pub direct: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

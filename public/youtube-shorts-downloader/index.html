@@ -706,8 +706,9 @@
           const data = await res.json();
           if (res.ok && data.success) {
             const dl = document.createElement('a');
-            dl.href = data.data.proxy_url;
+            dl.href = data.data.direct_url || data.data.proxy_url;
             dl.setAttribute('download', data.data.filename);
+            dl.setAttribute('target', '_blank');
             document.body.appendChild(dl);
             dl.click();
             document.body.removeChild(dl);
