@@ -1,150 +1,187 @@
-# PipeTube Engine // Zero-Disk Async Media Streaming Service
+# PipeTube Engine — Zero-Disk Async Media Streaming Service
 
 <p align="center">
   <img src="public/logo.svg" alt="PipeTube Logo" width="320"/>
 </p>
 
 <p align="center">
-  <strong>Ultra-Lightweight, High-Concurrency Media Stream Extraction & On-the-Fly Muxing Pipeline</strong>
+  <strong>Zero-Disk YouTube Stream Extractor, Chunked-Range Proxy &amp; Live FFmpeg Muxing Engine in Rust</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Language-Rust_1.75+-orange.svg?style=flat-square&logo=rust" alt="Rust"/>
-  <img src="https://img.shields.io/badge/Framework-Axum_v0.7-blue.svg?style=flat-square" alt="Axum"/>
-  <img src="https://img.shields.io/badge/Runtime-Tokio_Async-green.svg?style=flat-square" alt="Tokio"/>
-  <img src="https://img.shields.io/badge/Memory_Footprint-<15MB_RSS-brightgreen.svg?style=flat-square" alt="Memory"/>
-  <img src="https://img.shields.io/badge/Storage-Zero--Disk_Piping-purple.svg?style=flat-square" alt="Storage"/>
+  <img src="https://img.shields.io/badge/Rust-2021_Edition-orange.svg?style=flat-square&logo=rust" alt="Rust"/>
+  <img src="https://img.shields.io/badge/Axum-0.7-blue.svg?style=flat-square" alt="Axum"/>
+  <img src="https://img.shields.io/badge/Tokio-Async_Runtime-green.svg?style=flat-square" alt="Tokio"/>
+  <img src="https://img.shields.io/badge/Storage-Zero--Disk_RAM_Pipe-purple.svg?style=flat-square" alt="Zero-Disk"/>
+  <img src="https://img.shields.io/badge/Frontend-Zero--Dependency_HTML%2FCSS%2FJS-c2ff29.svg?style=flat-square" alt="Zero-Dependency Frontend"/>
 </p>
 
 ---
 
-## ⚡ Overview
+## Overview
 
-**PipeTube Engine** is a specialized high-performance media stream extractor and real-time proxy built in **Rust** using the **Axum** asynchronous web framework. 
+**PipeTube Engine** (`ytdl-raw`) is a self-hosted, zero-disk YouTube video, Shorts, and audio streaming server built in **Rust** with **Axum** and **Tokio**, paired with a zero-dependency multi-language web frontend.
 
-Designed specifically to operate under tight hardware boundaries (1 vCPU, 512MB–1GB RAM VPS), the engine implements a **Zero-Disk Streaming Architecture**. It extracts, negotiates, and pipes audio/video streams chunk-by-chunk directly from content delivery networks (CDNs) to the client's browser without ever persisting a single byte of media data onto the host's physical hard disk.
-
----
-
-## 🚀 Key Architectural Highlights
-
-* **Zero-Disk Media Streaming**: Data flows through bounded in-memory channels (64 KB chunk buffers) directly into the HTTP response stream. Zero temporary file writes prevent disk I/O bottlenecks and disk wear.
-* **Sub-15MB RAM Footprint**: Native machine code compiled with aggressive Link-Time Optimization (`lto = "fat"`) and dead-code stripping, running at steady-state RSS memory below **15 MB**.
-* **On-the-Fly Stream-Copy Muxing**: Employs FFmpeg in stream-copy mode (`-c copy -movflags frag_keyframe+empty_moov+default_base_moof`) to stitch separated adaptive video and audio tracks in real-time with negligible CPU overhead (<10%).
-* **Concurrency Semaphore**: Granular process pooling (`tokio::sync::Semaphore`) capping simultaneous background extraction tasks to shield the host VPS from CPU spikes.
-* **In-Memory Cache Layer**: Dual-level thread-safe caching (`RwLock`) for video metadata and direct CDN stream tickets, providing instant `0ms` response times for hot queries.
-* **Built-in Per-IP Rate Limiting**: Token-bucket sliding window rate limiter safeguarding API endpoints against flood attacks without requiring external Redis instances.
-* **Lightweight Multi-Language Frontend**: Responsive dark-mode interface built with Vanilla JavaScript and Tailwind CSS (no heavy frontend framework bloat), featuring automatic Geo-IP language detection across 6 locales (EN, ID, ES, PT, DE, FR).
+Instead of saving gigabytes of video to server hard drives or exposing IP-locked upstream CDN URLs that fail for IPv4/IPv6 clients, PipeTube pulls adaptive streams in **9.5 MB chunked `Range` requests** through memory, live-muxes DASH video + original-language stereo audio via **FFmpeg stream-copy (`-c copy`)**, and pipes the playable file directly to the browser.
 
 ---
 
-## 🛠️ System Architecture
+## Key Capabilities
+
+### Backend Engine (`src/`)
+- **Zero-Disk Media Piping:** Media bytes flow directly from upstream CDN → Rust async streams → FFmpeg `pipe:1` → HTTP response body. Zero media files are written to server storage.
+- **Anti-Throttle Chunked-`Range` Streaming + Loopback Relay:** Single un-ranged requests to `googlevideo.com` are typically throttled to ~1x–2x realtime (~30 KB/s). PipeTube fetches streams in bounded **9.5 MB `Range` windows** (both for direct audio/muxed proxy and via an internal loopback-only `127.0.0.1` relay feeding FFmpeg), unlocking full line speed while presenting a standard `200 OK` + `Content-Length` download to browsers.
+- **On-the-Fly FFmpeg Live Muxing:** Merges separated 1080p/2K/4K DASH video and best original-language AAC audio using `-c copy -movflags frag_keyframe+empty_moov+default_base_moof` with `kill_on_drop(true)` process cleanup, initial-byte verification before committing `200 OK`, and automatic 1× cache-refresh retry on expired CDN links.
+- **Client-Agnostic IPv4/IPv6 Downloads:** All downloads stream through same-origin `/api/proxy`, preventing `403 Forbidden` IP-lock failures for visitors on different IPv4/IPv6 networks.
+- **Concurrent-Safe Cookie Isolation (`TempCookieFile`):** Each `yt-dlp` invocation receives an ephemeral `0600` temp copy of `cookies.txt` that is automatically deleted on `Drop`, preventing concurrent `yt-dlp` exits from corrupting or truncating the master cookie file.
+- **Smart Format & Track Selection:**
+  - Supports `youtube.com/watch`, `/shorts/`, `/live/`, `/embed/`, `youtu.be/`, and `music.youtube.com`.
+  - Normalizes vertical 9:16 Shorts dimensions (e.g., `1080×1920` → `1080p`) alongside horizontal and ultrawide videos.
+  - Prioritizes **original-language (non-dubbed), non-DRC, highest-bitrate** M4A (AAC) and WebM (Opus) audio tracks.
+- **Bounded In-Memory Caches & Concurrency Caps:** Dual `RwLock` caches (`info_cache` 15 min TTL, `stream_cache` 2 hr TTL, 500-entry cap with background eviction), `yt-dlp` + FFmpeg concurrency semaphores, and a sliding-window per-IP rate limiter (`CF-Connecting-IP` / `X-Forwarded-For` aware).
+
+### Frontend UI (`public/`)
+- **Zero External JS/CSS Frameworks:** No Tailwind CDN compiler or runtime bundler—built with a single layered stylesheet (`public/css/pipetube.css` using `@layer`, CSS custom properties, `@container`, `@starting-style`, and native `<details>` accordions) and a shared vanilla JS module (`public/js/app.js`).
+- **Obsidian Studio & Signal Lime Theme:** Dark-first with full OS-aware Light Mode support, FOUC-free 2-state theme toggle, WCAG AA contrast, and Forced Colors Mode support.
+- **Accessible & Error-Safe UX:**
+  - Dynamic **Quick Actions** (`Best MP4 · <res>` and `Best Audio · <ext>`) + WAI-ARIA tabbed format matrix.
+  - Same-origin hidden `<iframe>` download transport catches `/api/proxy` JSON errors (`429`/`502`/`503`/`504`) inline in `role="alert"` instead of saving corrupt `.mp4` files.
+  - Global keyboard shortcuts (`/` to focus URL input, `Ctrl/Cmd+V` anywhere to paste a YouTube link).
+  - Privacy-first 6-language UI (`en`, `id`, `es`, `pt`, `de`, `fr`) using browser locale + optional `localStorage` preference, with zero third-party Geo-IP tracking.
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart LR
-    Client([Client Browser]) <-->|HTTPS / HTTP2| Nginx[Nginx Reverse Proxy]
-    Nginx <-->|HTTP / Port 3000| Axum[Rust Axum Server]
-    
-    subgraph Rust Engine
-        Axum --> RL[Rate Limiter]
-        RL --> Cache[(In-Memory Cache)]
-        Cache --> YTDL[YtdlManager Semaphore]
-        YTDL --> FFmpeg[FFmpeg Pipe Muxer]
+    Client([Browser — IPv4 / IPv6]) <-->|HTTPS / HTTP2| Edge[Cloudflare / Reverse Proxy]
+    Edge <-->|HTTP :3000| Axum[Rust Axum Server]
+
+    subgraph PipeTube Engine
+        Axum --> RL[Per-IP Rate Limiter]
+        RL --> Cache[(Bounded RwLock Cache\n15m Info / 2h Streams)]
+        Cache --> YTDL[YtdlManager Semaphore\nyt-dlp + Deno + TempCookieFile]
+        YTDL -.->|PO Token| POT[bgutil POT Provider :4416]
+        Axum --> Relay[Loopback Chunked-Range Relay\n127.0.0.1 ephemeral port]
+        Relay --> FFmpeg[FFmpeg Live Mux\n-c copy → pipe:1]
     end
-    
-    FFmpeg <-->|IPv4 Stream Copy| CDN[Upstream Media CDN]
+
+    Relay <-->|9.5 MB Range Chunks| CDN[googlevideo.com CDN]
+    FFmpeg -->|Zero-Disk Stream| Axum
 ```
 
 ---
 
-## 📂 Project Structure
+## Verified Performance (Local & Edge)
+
+Measured against a 1080×1920 YouTube Short (`26.81 MB` H.264 + AAC 44.1 kHz):
+
+| Stream Type | Payload | Transfer Time | Throughput | Verification |
+| :--- | :--- | :--- | :--- | :--- |
+| **1080p Live-Muxed MP4** (localhost) | 26.81 MB | `0.67 s` | ~39.8 MB/s | `ffprobe`: H.264 + AAC |
+| **1080p Live-Muxed MP4** (via Cloudflare) | 26.81 MB | `4.08 s` | ~6.6 MB/s | End-to-end HTTPS |
+| **Original Stereo M4A** (localhost) | 1.70 MB | `0.01 s` | ~146.1 MB/s | `ffprobe`: AAC, exact `Content-Length` |
+| **Original Stereo WebM** (localhost) | 1.85 MB | `0.03 s` | ~57.2 MB/s | `ffprobe`: Opus, exact `Content-Length` |
+
+---
+
+## HTTP API Reference
+
+| Method & Path | Description |
+| :--- | :--- |
+| `GET /health` | Service health and uptime timestamp (`200 OK`). |
+| `POST /api/info` | Body: `{ "url": "<youtube-url>" }`. Extracts metadata, video tiers, and best original audio formats. |
+| `POST /api/resolve` | Body: `{ "url": "<youtube-url>", "format_id": "137", "title": "..." }`. Pre-warms stream cache and returns a canonical same-origin `proxy_url` and sanitized `filename`. |
+| `GET /api/proxy` | Streams audio/muxed video via chunked-`Range` proxy or live FFmpeg muxing (`?url=...&format_id=...&filename=...&token=...`). Sets RFC 5987 `Content-Disposition` and ephemeral `dl_token_<token>=1` handshake cookie. |
+
+---
+
+## Project Structure
 
 ```text
-├── Cargo.toml                 # Rust dependencies & profile optimizations (LTO, strip)
-├── Cargo.lock
+├── Cargo.toml                     # Rust dependencies & release profile (LTO, strip, abort)
 ├── deploy/
-│   ├── nginx.conf             # Production Nginx reverse proxy configuration
-│   └── setup.sh               # Automated deployment script for Ubuntu/Debian VPS
-├── public/                    # Frontend static assets (Zero-framework)
-│   ├── index.html             # Main application portal
-│   ├── youtube-to-mp3/        # Dedicated audio extraction route
-│   ├── youtube-shorts-downloader/ # Shorts downloader route
-│   ├── youtube-to-mp4/        # Video extraction route
-│   ├── how-it-works/          # Technical documentation & guide page
+│   ├── nginx.conf                 # Production Nginx reverse proxy config
+│   └── setup.sh                   # Ubuntu/Debian provisioning script
+├── public/                        # Zero-dependency static frontend
+│   ├── css/pipetube.css           # Layered Obsidian Studio design system (Dark + Light)
 │   ├── js/
-│   │   └── i18n.js            # 6-Language GeoIP translation engine
-│   ├── favicon.svg            # Scalable vector brand asset
-│   ├── logo.svg               # Vector brand badge
-│   ├── sitemap.xml            # Search Engine sitemap
-│   └── robots.txt
+│   │   ├── app.js                 # Shared converter, theme toggle, popover nav, iframe downloader
+│   │   └── i18n.js                # 6-language translator (EN, ID, ES, PT, DE, FR)
+│   ├── index.html                 # Main downloader portal
+│   ├── youtube-to-mp3/index.html  # Audio-focused extractor page
+│   ├── youtube-to-mp4/index.html  # 1080p & 4K HD MP4 page
+│   ├── youtube-shorts-downloader/ # Vertical 9:16 Shorts page
+│   ├── how-it-works/index.html    # Architecture guide + Zero-Disk SVG diagram
+│   ├── privacy/ · terms/ · dmca/ · contact/
+│   └── favicon.svg · logo.svg · robots.txt · sitemap.xml
 └── src/
-    ├── main.rs                # Application entrypoint, routing & server initialization
-    ├── handlers.rs            # Axum HTTP request handlers & streaming logic
-    ├── models.rs              # Strongly-typed Serde data structures
-    ├── rate_limiter.rs        # Sliding-window IP rate limiting implementation
-    └── ytdl.rs                # yt-dlp execution engine & stream ticket manager
+    ├── main.rs                    # Axum router, HTTP client pool & loopback chunked relay
+    ├── handlers.rs                # /api/info, /api/resolve, /api/proxy, FFmpeg mux & SSRF guard
+    ├── ytdl.rs                    # yt-dlp runner, TempCookieFile, format ranking & TTL caches
+    ├── rate_limiter.rs            # Per-IP sliding-window rate limiter
+    └── models.rs                  # Serde request/response DTOs
 ```
 
 ---
 
-## 🔧 Tech Stack
+## Configuration (Environment Variables)
 
-| Layer | Component | Description |
+| Variable | Default | Description |
 | :--- | :--- | :--- |
-| **Language** | [Rust 1.75+](https://www.rust-lang.org/) | Memory safety, zero-cost abstractions, zero GC pauses |
-| **Framework** | [Axum 0.7](https://github.com/tokio-rs/axum) | Ergonomic, modular async web framework built on Tower |
-| **Async Runtime** | [Tokio](https://tokio.rs/) | Multi-threaded async I/O runtime |
-| **Streaming Engine** | [FFmpeg 6.1+](https://ffmpeg.org/) | Hardware-efficient stream-copy muxing (`-c copy`) |
-| **Web Server** | [Nginx](https://nginx.org/) | Reverse proxy, Gzip compression, edge buffering termination |
-| **Frontend** | Vanilla JS + Tailwind CSS | Sub-100KB static payloads, instant browser paint |
+| `PORT` | `3000` | TCP port bound on `0.0.0.0`. |
+| `MAX_CONCURRENCY` | `3` | Max concurrent `yt-dlp` subprocesses (FFmpeg mux pool scales to `max(MAX_CONCURRENCY * 2, 4)`). |
+| `RATE_LIMIT_RPM` | `10` | Max API requests per minute per client IP (`60` recommended behind Cloudflare). |
+| `COOKIES_FILE` | Auto-detected | Path to Netscape-format YouTube cookies file (checks `/opt/ytdl-raw/cookies.txt` first; copied per run and never mutated). |
+| `IP_FAMILY` | `ipv4` | Set to `ipv6` to pass `--force-ipv6` instead of `--force-ipv4` to `yt-dlp`. |
+| `YTDLP_PROXY` | *(unset)* | Optional outbound proxy URL passed via `--proxy` to `yt-dlp`. |
+| `RUST_LOG` | `ytdl_raw=info,tower_http=info` | Tracing log level filter. |
 
 ---
 
-## 💻 Local Development Setup
+## Local Development & Deployment
 
 ### Prerequisites
-* Rust toolchain (`cargo`, `rustc` via [rustup.rs](https://rustup.rs/))
-* FFmpeg (`sudo apt install ffmpeg`)
-* Node.js runtime (for upstream challenge solver)
-* yt-dlp binary (`/usr/local/bin/yt-dlp`)
+- **Rust** (`cargo`, `rustc` via [rustup.rs](https://rustup.rs/))
+- **FFmpeg** (`7.x+`, e.g. `sudo apt install ffmpeg`)
+- **yt-dlp** (latest nightly: `/usr/local/bin/yt-dlp`)
+- **Deno** (JavaScript challenge solver runtime for `yt-dlp`)
+- **bgutil PO Token provider** running on `127.0.0.1:4416` (`brainicism/bgutil-ytdlp-pot-provider`)
 
-### Quick Start
+### Build, Test & Run
+```bash
+git clone https://github.com/ixroo/pipetube-engine.git
+cd pipetube-engine
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/ixroo/pipetube-engine.git
-   cd pipetube-engine
-   ```
+# Run unit tests (URL validation, flag-injection guard, SSRF allowlist, audio ranking, rate limiter)
+cargo test
 
-2. **Run in development mode:**
-   ```bash
-   RUST_LOG=ytdl_raw=info,tower_http=info cargo run
-   ```
+# Run in development mode
+RUST_LOG=ytdl_raw=info,tower_http=info cargo run
 
-3. **Compile optimized release binary:**
-   ```bash
-   cargo build --release
-   # Binary available at target/release/ytdl-raw
-   ```
+# Build optimized release binary
+cargo build --release
+# Output: target/release/ytdl-raw
+```
 
-4. **Verify listening port:**
-   The service will start listening on `http://127.0.0.1:3000`. Test the health endpoint:
-   ```bash
-   curl -I http://127.0.0.1:3000/health
-   # Returns: HTTP/1.1 200 OK
-   ```
+### Verify Health
+```bash
+curl -s http://127.0.0.1:3000/health
+```
 
 ---
 
-## 🔒 Security & Hardening Features
+## Security & Hardening
 
-* **SSRF Mitigation**: Canonical URL validation restricting requests strictly to authentic media host domains.
-* **Parameter Sanitization**: Format identifiers are rigorously validated against strict alphanumeric patterns to prevent command-line flag injection (e.g., preventing leading hyphens).
-* **Linux Sandbox Profile**: Systemd unit configured with `NoNewPrivileges=true`, `ProtectSystem=full`, `ProtectHome=true`, and `PrivateTmp=true`.
-* **Bounded Resource Ceiling**: Hard limits enforced via systemd cgroups (`MemoryMax=500M`, `CPUQuota=95%`).
+- **Strict SSRF Allowlist:** Raw CDN proxy requests and resolved stream targets are strictly restricted to `http`/`https` on `googlevideo.com` or `*.googlevideo.com` (blocking lookalike domains like `evil-youtu.be`, `youtube.com`, loopback hosts, and non-HTTP schemes), with open redirects completely removed.
+- **CLI Flag-Injection Prevention:** Format IDs are validated against length (`<= 64`), strict character allowlist, and no leading hyphens (`-`); URLs are canonicalized to `https://www.youtube.com/watch?v=<11-char-id>`.
+- **Header/Cookie Injection & XSS Defense:** `dl_token` is restricted to `[A-Za-z0-9_-]{1,64}`, filenames use sanitized RFC 5987 `Content-Disposition`, and all dynamic UI rendering uses safe DOM APIs (`textContent` + strict thumbnail protocol checks).
+- **Loopback Relay Isolation:** The internal chunked-`Range` FFmpeg relay binds strictly to `127.0.0.1:0` and requires a random per-boot 128-bit secret token.
+- **Systemd Sandboxing:** Production service runs as unprivileged user `ytdl` with `cookies.txt` locked to `chmod 600` (`ytdl:ytdl`).
 
 ---
 
-## 📄 License & Disclaimer
+## License & Disclaimer
 
-This software is developed strictly for **educational, architectural research, and portfolio demonstration purposes**. It demonstrates high-throughput asynchronous network programming, zero-disk I/O piping, and stream remuxing in Rust. Ensure compliance with the Terms of Service of any third-party content providers and applicable regional intellectual property laws when running extraction software.
+This project is intended for **personal offline use, educational study, and systems-engineering demonstration**. PipeTube does not host, index, or store copyrighted media on server disks. Users and operators are responsible for complying with applicable copyright laws and third-party terms of service.
