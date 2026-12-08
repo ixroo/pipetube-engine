@@ -1486,6 +1486,7 @@
 };
 
   let currentLang = 'en';
+  let userSelectedLang = false;
 
   function setLanguage(lang) {
     if (!TRANSLATIONS[lang]) lang = 'en';
@@ -1502,7 +1503,12 @@
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       if (dict[key]) {
-        el.innerHTML = dict[key];
+        let val = String(dict[key]);
+        // Strip leading checkmark when rendered inside a .trust-item that already has its own .trust-check icon
+        if (el.closest('.trust-item')) {
+          val = val.replace(/^\s*✓\s*/, '');
+        }
+        el.textContent = val;
       }
     });
 
@@ -1513,50 +1519,29 @@
       }
     });
 
-    localStorage.setItem('pipetube_lang', lang);
+    try {
+      localStorage.setItem('pipetube_lang', lang);
+    } catch (_) {}
+
+    window.dispatchEvent(new CustomEvent('pipetube:langchange', {
+      detail: { lang, dict }
+    }));
   }
 
-  async function autoDetectLanguage() {
-    const saved = localStorage.getItem('pipetube_lang');
+  function autoDetectLanguage() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem('pipetube_lang');
+    } catch (_) {}
+
     if (saved && TRANSLATIONS[saved]) {
       setLanguage(saved);
       return;
     }
 
     const browserLang = (navigator.language || navigator.userLanguage || 'en').toLowerCase().split('-')[0];
-    if (TRANSLATIONS[browserLang]) {
-      setLanguage(browserLang);
-    } else {
-      setLanguage('en');
-    }
-
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch('https://api.country.is', { signal: controller.signal });
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        const country = (data.country || '').toUpperCase();
-
-        const countryMap = {
-          ES: 'es', MX: 'es', AR: 'es', CO: 'es', CL: 'es', PE: 'es', VE: 'es',
-          EC: 'es', GT: 'es', CU: 'es', BO: 'es', DO: 'es', HN: 'es', PY: 'es',
-          SV: 'es', NI: 'es', CR: 'es', PA: 'es', UY: 'es', PR: 'es',
-          BR: 'pt', PT: 'pt', AO: 'pt', MZ: 'pt',
-          ID: 'id', MY: 'id',
-          DE: 'de', AT: 'de', CH: 'de',
-          FR: 'fr', BE: 'fr', SN: 'fr', CI: 'fr', CM: 'fr'
-        };
-
-        const detectedLang = countryMap[country];
-        if (detectedLang && TRANSLATIONS[detectedLang]) {
-          setLanguage(detectedLang);
-        }
-      }
-    } catch (e) {
-      // Ignore network timeout
+    if (!userSelectedLang) {
+      setLanguage(TRANSLATIONS[browserLang] ? browserLang : 'en');
     }
   }
 
@@ -1564,6 +1549,7 @@
     const langSelect = document.getElementById('language-select');
     if (langSelect) {
       langSelect.addEventListener('change', (e) => {
+        userSelectedLang = true;
         setLanguage(e.target.value);
       });
     }

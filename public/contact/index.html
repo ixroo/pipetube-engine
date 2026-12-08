@@ -1,164 +1,130 @@
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-[#0A0A0B] text-[#F4F4F5] antialiased selection:bg-[#CCFF00] selection:text-[#0A0A0B]">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>try{var t=localStorage.getItem('pipetube_theme');if(t==='light'||t==='dark'){document.querySelector('meta[name="color-scheme"]').content=t;document.documentElement.dataset.theme=t;}}catch(_){}</script>
+
   <title>Contact Support &amp; Partnerships | PipeTube</title>
-  <meta name="description" content="Get in touch with the PipeTube team. Contact us for technical support, advertising opportunities, and general feedback.">
+  <meta name="description" content="Contact the PipeTube team for technical support, copyright compliance, or feedback.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://pipetube.my.id/contact/">
-  <!-- Favicon & Brand Icons -->
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="alternate icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
   <link rel="alternate icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="shortcut icon" href="/favicon.ico">
-  <meta name="theme-color" content="#0A0A0B">
+  <meta name="theme-color" content="#090a0d">
 
-  <!-- Fonts & Tailwind -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Space Grotesk"', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'monospace'],
-          },
-          colors: {
-            canvas: '#0A0A0B',
-            surface: '#121215',
-            hairline: '#27272A',
-            lime: '#CCFF00',
-          }
-        }
-      }
-    }
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/pipetube.css">
 </head>
-<body class="min-h-full flex flex-col font-sans bg-canvas text-[#F4F4F5] antialiased">
+<body>
+  <a href="#page-title" class="skip-link">Skip to main content</a>
 
-  <!-- Header -->
-  <header class="w-full border-b border-hairline bg-[#0E0E11]/90 backdrop-blur sticky top-0 z-40">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <a href="/" class="flex items-center gap-2 group">
-          <img src="/favicon.svg" alt="PipeTube Logo" class="w-6 h-6 rounded-md group-hover:scale-105 transition-transform duration-200">
-          <span class="font-mono font-bold text-base tracking-wider uppercase text-[#F4F4F5]">PIPE<span class="text-lime">TUBE</span></span>
-        </a>
-      </div>
-      <nav class="flex items-center gap-5 font-mono text-xs text-[#A1A1AA]">
-        <a href="/" class="hover:text-lime transition-colors">&larr; Back to Downloader</a>
-        <div class="relative flex items-center">
-          <div class="flex items-center bg-surface border border-hairline px-2 py-1 text-xs font-mono">
-            <span class="mr-1.5 text-sm" id="lang-flag">🌐</span>
-            <select id="language-select" aria-label="Select Language" class="bg-transparent text-xs font-mono text-[#F4F4F5] focus:outline-none cursor-pointer">
-              <option value="en" class="bg-[#141416] text-[#F4F4F5]">English (EN)</option>
-              <option value="es" class="bg-[#141416] text-[#F4F4F5]">Español (ES)</option>
-              <option value="pt" class="bg-[#141416] text-[#F4F4F5]">Português (PT)</option>
-              <option value="id" class="bg-[#141416] text-[#F4F4F5]">Bahasa Indonesia (ID)</option>
-              <option value="de" class="bg-[#141416] text-[#F4F4F5]">Deutsch (DE)</option>
-              <option value="fr" class="bg-[#141416] text-[#F4F4F5]">Français (FR)</option>
-            </select>
-          </div>
-        </div>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="/" class="brand-link" aria-label="PipeTube Home">
+        <img src="/favicon.svg" alt="" class="brand-mark" width="30" height="30">
+        <span>PIPE<span class="brand-accent">TUBE</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="/" class="nav-link">&larr; Back to Downloader</a></li>
+        </ul>
       </nav>
+      <div class="header-actions">
+        <div class="lang-picker">
+          <span id="lang-flag" aria-hidden="true">🌐</span>
+          <select id="language-select" class="lang-select" aria-label="Select language">
+            <option value="en">English (EN)</option>
+            <option value="id">Indonesia (ID)</option>
+            <option value="es">Español (ES)</option>
+            <option value="pt">Português (PT)</option>
+            <option value="de">Deutsch (DE)</option>
+            <option value="fr">Français (FR)</option>
+          </select>
+        </div>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">
+          <span class="icon-sun" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg></span>
+          <span class="icon-moon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z"/></svg></span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <!-- Content -->
-  <main class="w-full max-w-4xl mx-auto px-4 py-12 flex-1">
-    <div class="max-w-none">
-      <span class="font-mono text-xs text-lime uppercase tracking-widest">// GET IN TOUCH</span>
-      <h1 class="text-3xl sm:text-4xl font-bold tracking-tight uppercase mt-2 mb-4">CONTACT &amp; SUPPORT</h1>
-      <p class="font-mono text-xs sm:text-sm text-[#A1A1AA] mb-8">
-        Have questions, feedback, or advertising inquiries? Reach out to our engineering and support team below.
-      </p>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 font-mono text-xs">
-        <div class="bg-surface border border-hairline p-5">
-          <div class="text-lime text-xl font-bold mb-2">✉️</div>
-          <h2 class="font-bold text-sm text-[#F4F4F5] uppercase mb-1">General Support</h2>
-          <p class="text-[#71717A] mb-3">For questions about video conversion, features, and site errors.</p>
-          <a href="mailto:support@pipetube.my.id" class="text-lime hover:underline font-bold">support@pipetube.my.id</a>
-        </div>
-        <div class="bg-surface border border-hairline p-5">
-          <div class="text-lime text-xl font-bold mb-2">💼</div>
-          <h2 class="font-bold text-sm text-[#F4F4F5] uppercase mb-1">Ad Partnerships</h2>
-          <p class="text-[#71717A] mb-3">For programmatic ads, direct banners, and publisher networks.</p>
-          <a href="mailto:ads@pipetube.my.id" class="text-lime hover:underline font-bold">ads@pipetube.my.id</a>
-        </div>
-        <div class="bg-surface border border-hairline p-5">
-          <div class="text-lime text-xl font-bold mb-2">⚖️</div>
-          <h2 class="font-bold text-sm text-[#F4F4F5] uppercase mb-1">DMCA &amp; Legal</h2>
-          <p class="text-[#71717A] mb-3">For copyright takedown notices and URL blocking requests.</p>
-          <a href="mailto:dmca@pipetube.my.id" class="text-lime hover:underline font-bold">dmca@pipetube.my.id</a>
-        </div>
+  <main id="main-content" class="page-main">
+    <div class="container-narrow">
+      <div class="doc-header">
+        <span class="section-eyebrow">Get In Touch</span>
+        <h1 id="page-title" class="hero-title" style="margin-inline:0;text-align:start;" tabindex="-1">Contact &amp; Support</h1>
+        <p class="hero-desc" style="margin-inline:0;text-align:start;">Have questions, bug reports, or DMCA inquiries? Reach the PipeTube team below.</p>
       </div>
 
-      <!-- Contact Form -->
-      <section class="bg-surface border border-hairline p-6 sm:p-8">
-        <h2 class="text-lg font-bold text-[#F4F4F5] uppercase mb-4 font-mono">SEND US A MESSAGE</h2>
-        <form id="contact-form" class="space-y-4 font-mono text-xs">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label class="block text-[#71717A] uppercase mb-1">YOUR NAME</label>
-              <input type="text" required placeholder="John Doe" class="w-full bg-canvas border border-hairline px-3 py-2.5 text-[#F4F4F5] focus:outline-none focus:border-lime">
+      <div class="cards-3">
+        <article class="bento-card">
+          <h2 class="card-title">General Support</h2>
+          <p class="card-body">Bug reports, format issues, and technical questions.</p>
+          <p class="mt-4"><a href="mailto:support@pipetube.my.id" class="text-accent">support@pipetube.my.id</a></p>
+        </article>
+        <article class="bento-card">
+          <h2 class="card-title">Partnerships</h2>
+          <p class="card-body">Inquiries and commercial collaboration.</p>
+          <p class="mt-4"><a href="mailto:ads@pipetube.my.id" class="text-accent">ads@pipetube.my.id</a></p>
+        </article>
+        <article class="bento-card">
+          <h2 class="card-title">DMCA &amp; Legal</h2>
+          <p class="card-body">Copyright notices and URL blocking requests.</p>
+          <p class="mt-4"><a href="mailto:dmca@pipetube.my.id" class="text-accent">dmca@pipetube.my.id</a></p>
+        </article>
+      </div>
+
+      <section class="doc-card mt-6">
+        <h2>Compose Email Message</h2>
+        <p class="mt-4" style="margin-block-start:0.25rem;margin-block-end:1.25rem;">Fill out the fields below to launch your default email client pre-addressed to our support inbox.</p>
+        <form id="contact-form">
+          <div class="field-grid">
+            <div class="field-group">
+              <label for="contact-name" class="field-label">Your Name</label>
+              <input id="contact-name" name="name" type="text" autocomplete="name" required placeholder="Alex Rivera" class="field-control">
             </div>
-            <div>
-              <label class="block text-[#71717A] uppercase mb-1">EMAIL ADDRESS</label>
-              <input type="email" required placeholder="name@domain.com" class="w-full bg-canvas border border-hairline px-3 py-2.5 text-[#F4F4F5] focus:outline-none focus:border-lime">
+            <div class="field-group">
+              <label for="contact-email" class="field-label">Email Address</label>
+              <input id="contact-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" class="field-control">
             </div>
           </div>
-          <div>
-            <label class="block text-[#71717A] uppercase mb-1">SUBJECT / TOPIC</label>
-            <select class="w-full bg-canvas border border-hairline px-3 py-2.5 text-[#F4F4F5] focus:outline-none focus:border-lime">
-              <option>Technical Support / Video Error</option>
-              <option>Advertising &amp; Commercial Inquiry</option>
-              <option>Feature Request / Suggestion</option>
-              <option>DMCA Copyright Notice</option>
-              <option>Other</option>
+          <div class="field-group">
+            <label for="contact-topic" class="field-label">Topic</label>
+            <select id="contact-topic" name="topic" class="field-control">
+              <option value="Technical Support">Technical Support / Video Error</option>
+              <option value="DMCA / Legal">DMCA / Legal Notice</option>
+              <option value="Feedback">Feature Feedback</option>
             </select>
           </div>
-          <div>
-            <label class="block text-[#71717A] uppercase mb-1">MESSAGE</label>
-            <textarea rows="5" required placeholder="Describe your question or issue in detail..." class="w-full bg-canvas border border-hairline px-3 py-2.5 text-[#F4F4F5] focus:outline-none focus:border-lime"></textarea>
+          <div class="field-group">
+            <label for="contact-message" class="field-label">Message</label>
+            <textarea id="contact-message" name="message" rows="4" required placeholder="Describe your question or include the YouTube URL if reporting an error..." class="field-control"></textarea>
           </div>
-          <button type="submit" class="px-6 py-3 bg-lime text-canvas font-bold uppercase tracking-wider hover:bg-[#b8e600] transition-colors">
-            TRANSMIT MESSAGE &rarr;
-          </button>
-          <div id="contact-success" class="hidden p-3 bg-[#11240c] border border-lime/40 text-lime mt-3">
-            ✓ Message transmitted. Our team will review and reply within 24 hours.
-          </div>
+          <button type="submit" class="btn-primary">Open Email Draft &rarr;</button>
+          <p id="contact-status" class="doc-callout" role="status" hidden></p>
         </form>
       </section>
     </div>
   </main>
 
-  <!-- Footer -->
-  <footer class="w-full border-t border-hairline bg-[#0E0E11] py-8 mt-auto">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row justify-between items-center gap-4 font-mono text-xs text-[#71717A]">
-      <div>&copy; 2026 PipeTube. All rights reserved.</div>
-      <div class="flex gap-4">
-        <a href="/terms/" class="hover:text-lime">Terms</a>
-        <a href="/privacy/" class="hover:text-lime">Privacy</a>
-        <a href="/dmca/" class="hover:text-lime">DMCA</a>
-        <a href="/contact/" class="text-lime">Contact</a>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom" style="padding-block-start:0;">
+        <span data-i18n="footer_rights">&copy; 2026 PipeTube. All rights reserved.</span>
+        <a href="/" class="nav-link">&larr; Back to Downloader</a>
       </div>
     </div>
   </footer>
 
-  <script>
-    document.getElementById('contact-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      document.getElementById('contact-success').classList.remove('hidden');
-      this.reset();
-    });
-  </script>
-
-  <script src="/js/i18n.js"></script>
+  <script src="/js/i18n.js" defer></script>
+  <script src="/js/app.js" defer></script>
 </body>
 </html>
