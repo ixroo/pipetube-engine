@@ -19,8 +19,6 @@ pub struct ProxyQuery {
     pub format_id: Option<String>,
     pub audio: Option<String>,
     pub token: Option<String>,
-    pub redirect: Option<String>,
-    pub direct: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,7 +111,6 @@ pub struct YtdlRawOutput {
 pub struct YtdlRawFormat {
     pub format_id: Option<String>,
     pub ext: Option<String>,
-    pub resolution: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub fps: Option<f64>,
@@ -125,4 +122,5 @@ pub struct YtdlRawFormat {
     pub protocol: Option<String>,
     pub url: Option<String>,
     pub abr: Option<f64>,
+    pub language_preference: Option<i32>,
 }

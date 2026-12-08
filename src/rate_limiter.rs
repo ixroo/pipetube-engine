@@ -28,16 +28,19 @@ impl RateLimiter {
             window_duration,
         };
 
-        // Background garbage collection task to prevent memory leaks on 1GB VPS
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(300));
-            loop {
-                interval.tick().await;
-                let mut map = state.lock().await;
-                let now = Instant::now();
-                map.retain(|_, bucket| now.duration_since(bucket.window_start) < Duration::from_secs(120));
-            }
-        });
+        // Background garbage collection task to prevent memory leaks
+        let gc_retention = window_duration.saturating_mul(2).max(Duration::from_secs(120));
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(300));
+                loop {
+                    interval.tick().await;
+                    let mut map = state.lock().await;
+                    let now = Instant::now();
+                    map.retain(|_, bucket| now.duration_since(bucket.window_start) < gc_retention);
+                }
+            });
+        }
 
         limiter
     }
@@ -79,6 +82,11 @@ impl RateLimiter {
         let mut map = self.state.lock().await;
         let now = Instant::now();
 
+        if map.len() > 10_000 {
+            let retention = self.window_duration.saturating_mul(2);
+            map.retain(|_, bucket| now.duration_since(bucket.window_start) < retention);
+        }
+
         let bucket = map.entry(ip).or_insert_with(|| ClientBucket {
             count: 0,
             window_start: now,
@@ -93,14 +101,10 @@ impl RateLimiter {
             warn!("Rate limit exceeded for client IP: {}", ip);
             return Err((
                 StatusCode::TOO_MANY_REQUESTS,
-                serde_json::to_string(&crate::models::ApiResponse::<()>::err(
-                    "RATE_LIMITED",
-                    format!(
-                        "Request threshold reached (max {} req/min). Please wait before retrying.",
-                        self.max_requests
-                    ),
-                ))
-                .unwrap_or_default(),
+                format!(
+                    "Request threshold reached (max {} req/min). Please wait before retrying.",
+                    self.max_requests
+                ),
             ));
         }
 

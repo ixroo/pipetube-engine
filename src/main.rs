@@ -3,7 +3,7 @@ mod models;
 mod rate_limiter;
 mod ytdl;
 
-use handlers::{get_video_info, resolve_format, stream_proxy, AppState};
+use handlers::{get_video_info, internal_chunked_relay, resolve_format, stream_proxy, AppState};
 use rate_limiter::RateLimiter;
 use ytdl::YtdlManager;
 
@@ -59,11 +59,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .local_address(Some(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)))
         .build()?;
 
+    // Bind an internal loopback-only listener for FFmpeg to read chunked-Range streams at full speed
+    let internal_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let internal_relay_addr = internal_listener.local_addr()?;
+    let internal_relay_secret = generate_internal_secret();
+
     let app_state = AppState {
         ytdl: ytdl_manager,
         rate_limiter,
         http_client,
+        mux_semaphore: Arc::new(tokio::sync::Semaphore::new(max_concurrency.saturating_mul(2).max(4))),
+        internal_relay_addr,
+        internal_relay_secret,
     };
+
+    let internal_app = Router::new()
+        .route("/internal/stream", get(internal_chunked_relay))
+        .with_state(app_state.clone());
+
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(internal_listener, internal_app).await {
+            tracing::error!("Internal chunked relay stopped: {}", e);
+        }
+    });
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -92,29 +110,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     info!(" ZERO MEDIA STORAGE PHILOSOPHY ACTIVE");
     info!("=====================================================");
 
-    // Background cache purger: clean temporary stream cache older than 20 minutes
-    tokio::spawn(async {
-        let cache_dir = std::path::PathBuf::from("/var/cache/pipetube");
-        let _ = tokio::fs::create_dir_all(&cache_dir).await;
-        loop {
-            tokio::time::sleep(Duration::from_secs(300)).await;
-            if let Ok(mut entries) = tokio::fs::read_dir(&cache_dir).await {
-                let now = std::time::SystemTime::now();
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    if let Ok(meta) = entry.metadata().await {
-                        if let Ok(modified) = meta.modified() {
-                            if let Ok(age) = now.duration_since(modified) {
-                                if age > Duration::from_secs(1200) {
-                                    let _ = tokio::fs::remove_file(entry.path()).await;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    });
-
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -134,6 +129,21 @@ async fn health_check() -> axum::Json<serde_json::Value> {
             .unwrap_or_default()
             .as_secs()
     }))
+}
+
+fn generate_internal_secret() -> String {
+    use std::io::Read;
+    let mut bytes = [0u8; 16];
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let _ = f.read_exact(&mut bytes);
+    } else {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        bytes.copy_from_slice(&nanos.to_le_bytes());
+    }
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
 async fn shutdown_signal() {
